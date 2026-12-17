@@ -1,0 +1,16 @@
+USE [master];
+GO
+
+IF DB_ID(N'InventoryManagementDB') IS NULL
+BEGIN
+    CREATE DATABASE [InventoryManagementDB]
+        CONTAINMENT = NONE
+        WITH CATALOG_COLLATION = DATABASE_DEFAULT, LEDGER = OFF;
+END;
+GO
+
+ALTER DATABASE [InventoryManagementDB] SET COMPATIBILITY_LEVEL = 170;
+GO
+
+USE [InventoryManagementDB];
+GO
