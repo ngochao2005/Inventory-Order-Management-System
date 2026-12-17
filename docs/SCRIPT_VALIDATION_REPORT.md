@@ -1,57 +1,76 @@
-# Script Validation Report
+# SQL Script Validation Report
 
-## Static source inventory
+## Scope and source of truth
 
-| Category | Source count |
-|---|---:|
-| Tables | 6 |
-| Stored procedures | 6 |
-| Functions | 2 |
-| Triggers | 1 |
-| Explicit nonclustered indexes | 4 |
-| User-defined table types | 1 |
+- Source: `sql/InventoryManagementDB_FullBackup.sql` (SSMS Generate Scripts export, UTF-16).
+- Target engine: SQL Server 2025 Express (compatibility level 170).
+- The original full export is retained unchanged.
+- Modular scripts are static extractions/reorganization of the source export. They have **not** been executed against SQL Server in this review.
 
-## Constraint inventory
+## Object inventory
 
-| Constraint category | Count |
-|---|---:|
-| Primary keys | 6 |
-| Foreign keys | 5 |
-| Unique constraints | 3 |
-| Check constraints | 8 |
-| Default constraints | 5 |
+| Object type | Objects | Destination |
+|---|---:|---|
+| Tables | 6 | `02_Create_Tables.sql` |
+| Primary keys | 6 | `02_Create_Tables.sql` |
+| Foreign keys | 5 | `02_Create_Tables.sql` |
+| Unique constraints | 3 | `02_Create_Tables.sql` |
+| Default constraints | 5 | `02_Create_Tables.sql` |
+| Check constraints | 8 | `02_Create_Tables.sql` |
+| Sample data INSERT statements | 29 | `03_Insert_Sample_Data.sql` |
+| User-defined table types | 1 | `04_Create_Types.sql` |
+| Functions | 2 | `05_Create_Functions.sql` |
+| Stored procedures | 6 | `06_Create_Stored_Procedures.sql` |
+| Triggers | 1 | `07_Create_Triggers.sql` |
+| Explicit nonclustered indexes | 4 | `08_Create_Indexes.sql` |
 
-## Extraction validation
+The source export contains one table type, two functions, six tables, six stored procedures, one trigger, and four explicit nonclustered indexes. The table definitions include their primary keys. Additional constraints are included in `02_Create_Tables.sql`.
 
-- Database objects and sample data were extracted from the complete 907-line UTF-16 source export.
-- The original export was not modified.
-- All six tables, six procedures, two functions, one trigger, one table type, and four explicitly created indexes have destination scripts.
-- All primary, unique, default, check, and foreign-key constraints identified in the export are present in `02_Create_Tables.sql`.
-- All 29 source `INSERT` statements are represented in `03_Insert_Sample_Data.sql` (3 categories, 3 customers, 6 products, 5 orders, 10 order details, and 2 stock transactions).
-- The modular scripts contain no `D:\SQLServer\` or other local MDF/LDF path.
-- `09_Test_Cases.sql` contains only clearly labeled read-only template statements because no source test cases were found.
+## Corrections made to the previously split files
 
-## Potential execution issues
+- `05_Create_Functions.sql` now contains only the two function definitions from the original export. The misplaced table type and table definition were removed from this file.
+- `06_Create_Stored_Procedures.sql` now contains only the six stored procedure definitions. Misplaced indexes and table constraints were removed.
+- `07_Create_Triggers.sql` now contains the complete `CREATE TRIGGER` definition and its enable statement. The misplaced `sp_UpdateOrderStatus` definition was moved to the procedure file.
+- `08_Create_Indexes.sql` contains the four explicit nonclustered index definitions.
+- `09_Test_Cases.sql` contains read-only smoke-check queries. These are starter checks, not a formal automated test suite and have not been executed.
 
-- Scripts must be executed in the documented order.
-- `04_Create_Types.sql` cannot update an existing `dbo.OrderItemType`; SQL Server has no `CREATE OR ALTER TYPE`.
-- `05_Create_Functions.sql`, `06_Create_Stored_Procedures.sql`, and `07_Create_Triggers.sql` use `CREATE OR ALTER` for rerunnable object creation. This preserves the source logic and syntax while preventing duplicate-definition failures.
-- Existing objects with incompatible definitions are not modified silently. Review `TYPE_ID` behavior and object history for the table type before deployment.
-- The original sample insert order was changed to satisfy foreign-key dependencies. Values and identity values remain unchanged.
-- The stock trigger writes to `STOCK_TRANSACTIONS` for product stock updates. Restoring or updating sample stock data may create trigger-generated history rows in an environment where the trigger is enabled.
-- The source export defines a unique constraint on `(OrderID, ProductID)`, in addition to `sp_CreateOrder_Multiple` input behavior. This is preserved and may reject duplicate order detail combinations.
+## Recommended execution order
 
-## Assumptions
+Run each file separately in SSMS, in this order, against a development/test environment:
 
-- The target is SQL Server 2025 Express.
-- The scripts are run with permissions to create the database and database objects.
-- The database creation script uses SQL Server defaults for MDF/LDF locations rather than a local machine path.
-- Sample data is intended for a fresh database or for a database in which matching primary-key rows are absent.
-- No source test cases are invented or represented as executed tests.
+1. `01_Create_Database.sql`
+2. `02_Create_Tables.sql`
+3. `03_Insert_Sample_Data.sql`
+4. `04_Create_Types.sql`
+5. `05_Create_Functions.sql`
+6. `06_Create_Stored_Procedures.sql`
+7. `07_Create_Triggers.sql`
+8. `08_Create_Indexes.sql`
+9. `09_Test_Cases.sql` (read-only checks)
+
+`sp_CreateOrder_Multiple` depends on `dbo.OrderItemType`, so the type must exist before stored procedures are created. The trigger is created after sample data so loading the sample data does not produce trigger-generated stock-history rows.
+
+## Important limitations and cautions
+
+- SQL Server does not support `CREATE OR ALTER TYPE`. The type script checks `TYPE_ID` and creates the type only when it does not already exist. It does not alter an existing type definition.
+- The database creation script uses SQL Server's default data/log locations rather than the machine-specific MDF/LDF paths in the original export.
+- `03_Insert_Sample_Data.sql` is intended for a fresh database. Its existence checks prevent inserting a row when its key already exists, but do not reconcile existing rows whose values differ.
+- The source defines a unique constraint on `CUSTOMERS.Email` while allowing NULL. In SQL Server, a single-column UNIQUE constraint permits only one NULL. This source behavior has been preserved, not redesigned.
+- Function, procedure, and trigger definitions retain the source `CREATE` form. Re-running those scripts against an existing database will fail if the objects already exist; use a fresh test database or manually drop/alter the objects first.
+- The source defines `UQ_ORDER_PRODUCT` on `(OrderID, ProductID)`. The multiple-item order procedure therefore cannot insert the same product twice as separate lines for one order.
+- The source trigger logs stock changes caused by updates to `PRODUCTS.StockQuantity`. It is created after sample data to avoid recording initial seed loading as stock movement.
+- The full backup/export includes local machine-specific file paths. Do not run the full export as a portable setup script on another machine; use the modular database script instead.
 
 ## Validation status
 
-- Object extraction: Complete by static inventory.
-- Data extraction: Complete at source-row level.
-- Hardcoded path removal: Complete in modular scripts.
-- SQL Server execution: **Not performed**. No claim is made that the scripts were executed or passed in SQL Server.
+| Check | Status |
+|---|---|
+| Original export preserved | PASS (file retained unchanged) |
+| Object sections mapped to correct modular files | PASS (static comparison to source markers) |
+| Misplaced objects corrected | PASS |
+| Machine-specific paths excluded from modular scripts | PASS |
+| SQL syntax compiled/executed in SQL Server | NOT TESTED |
+| Stored procedure business logic runtime-tested | NOT TESTED |
+| Sample data and trigger behavior runtime-tested | NOT TESTED |
+
+**Overall:** The modular file organization has been corrected by static source comparison. This is not a claim that the scripts have been executed successfully. Test the scripts on a separate development database before using them in any important environment.
